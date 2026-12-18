@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>PeerJS Screen Share</title>
+  <!-- Load PeerJS directly in the browser -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 900px; margin: 20px auto; padding: 0 16px; }
+    video { width: 100%; background: #111; border-radius: 6px; margin-top: 12px; }
+    input, button { padding: 8px 12px; margin: 4px 6px 4px 0; font-size: 14px; }
+    .box { border: 1px solid #ccc; border-radius: 6px; padding: 12px; margin-top: 12px; }
+    #status { font-weight: 600; color: #0a58ca; }
+  </style>
+</head>
+<body>
+  <h2>PeerJS Screen Share</h2>
+  <p>Status: <span id="status">Initializing...</span></p>
+  <p>Your Device ID: <strong id="myId">...</strong></p>
+
+  <div class="box">
+    <h3>1. Sender (Share Screen)</h3>
+    <input id="targetId" type="text" placeholder="Enter Viewer's ID" />
+    <button id="shareBtn">Share Screen</button>
+    <button id="stopBtn" disabled>Stop Sharing</button>
+  </div>
+
+  <div class="box">
+    <h3>2. Viewer (Watch Screen)</h3>
+    <p>Share your <strong>Device ID</strong> above with the Sender. The video will appear automatically when they connect.</p>
+    <video id="remoteVideo" autoplay playsinline controls></video>
+  </div>
+
+  <script>
+    const statusEl = document.getElementById("status");
+    const myIdEl = document.getElementById("myId");
+    const targetIdInput = document.getElementById("targetId");
+    const shareBtn = document.getElementById("shareBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const remoteVideo = document.getElementById("remoteVideo");
+
+    // Generate a short, easy-to-type 5-character ID
+    const shortId = "scr-" + Math.random().toString(36).substring(2, 7);
+
+    // Connects to PeerJS's free public signaling server automatically
+    const peer = new Peer(shortId);
+    let currentStream = null;
+    let currentCall = null;
+
+    peer.on("open", (id) => {
+      myIdEl.textContent = id;
+      statusEl.textContent = "Ready";
+    });
+
+    peer.on("error", (err) => {
+      statusEl.textContent = "Error: " + err.type;
+      console.error(err);
+    });
+
+    // VIEWER: Automatically answer incoming screen share calls
+    peer.on("call", (call) => {
+      statusEl.textContent = "Receiving screen share...";
+      call.answer(); // Answer with no outgoing stream (view-only)
+      call.on("stream", (remoteStream) => {
+        remoteVideo.srcObject = remoteStream;
+      });
+      call.on("close", () => {
+        remoteVideo.srcObject = null;
+        statusEl.textContent = "Stream ended";
+      });
+    });
+
+    // SENDER: Capture screen and call the Viewer's ID
+    shareBtn.onclick = async () => {
+      const targetId = targetIdInput.value.trim();
+      if (!targetId) {
+        alert("Enter the Viewer's ID first.");
+        return;
+      }
+
+      try {
+        currentStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: 30 },
+          audio: false
+        });
+
+        currentCall = peer.call(targetId, currentStream);
+        statusEl.textContent = "Sharing screen with " + targetId;
+        shareBtn.disabled = true;
+        stopBtn.disabled = false;
+
+        // Clean up if user clicks browser's built-in "Stop sharing" bar
+        currentStream.getVideoTracks()[0].onended = stopSharing;
+      } catch (err) {
+        statusEl.textContent = "Share canceled or blocked: " + err.message;
+      }
+    };
+
+    function stopSharing() {
+      if (currentStream) {
+        currentStream.getTracks().forEach((t) => t.stop());
+        currentStream = null;
+      }
+      if (currentCall) {
+        currentCall.close();
+        currentCall = null;
+      }
+      shareBtn.disabled = false;
+      stopBtn.disabled = true;
+      statusEl.textContent = "Ready";
+    }
+
+    stopBtn.onclick = stopSharing;
+  </script>
+</body>
+</html>
